@@ -69,9 +69,21 @@ npm run dev
 | 志愿者队伍 | `volunteer_team` | 志愿档案 | 队伍名称、负责人、队伍人数 |
 | 经费支出 | `fund_expend` | 经费台账 | 支出项目、资金来源、预算金额 |
 
+## 灾后核销
+
+灾后核销复用看板同一套跨模块引用记录（`_cross_refs`），核验时要求“恢复方案 + 过火评估 + 经费支出”属于同一工程且互相引用成套。
+
+- `POST /api/writeoff/verify` 只核验不签发，返回 `problems` / `checks`。
+- `POST /api/writeoff/confirm` 核验通过后签发凭条，核销完成的工程依据回写到恢复方案，供灾后恢复追查。
+- `GET /api/writeoff/receipts/{number}`、`GET /api/writeoff/receipts/{number}/evidence` 按原号打开已签凭条并回查当时的评估、财务依据（快照不受后续更正影响）。
+- `POST /api/writeoff/corrections` 更正恢复方案手填的过火评估关联。
+- `POST /api/writeoff/submit` 确认核销与更正关联同时提交，同一事务内全部生效或全部回滚。
+- `GET /api/fund_expend/{fund_id}/writeoff` 费用页：可继续处理的工程、已签旧证据、新单要查的依据。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+- 看板链路汇总与引用明细共用 `app/refs.py` 的扫描口径，返回字段与计数方式保持不变。

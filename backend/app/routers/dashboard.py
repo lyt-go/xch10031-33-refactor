@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.refs import cross_ref_detail, module_summary
 from app.store import store
 
 router = APIRouter(prefix="/api/dashboard", tags=["跨模块仪表板"])
@@ -57,23 +58,17 @@ LINK_CHAINS = {
 }
 
 
-def _module_summary(module: str) -> dict:
+def _module_view(module: str) -> tuple[dict, list[dict], list[dict]]:
+    """一次读取模块记录，同时产出摘要、原始记录和引用明细（看板各视图共用）。"""
+    label = MODULE_LABELS.get(module, module)
     rows = store.rows(module)
-    total = len(rows)
-    pending = sum(1 for r in rows if r.get("pending"))
-    abnormal = sum(1 for r in rows if r.get("abnormal"))
-    statuses = {}
-    for r in rows:
-        s = r.get("status", "未知")
-        statuses[s] = statuses.get(s, 0) + 1
-    return {
-        "module": module,
-        "label": MODULE_LABELS.get(module, module),
-        "total": total,
-        "pending": pending,
-        "abnormal": abnormal,
-        "status_breakdown": statuses,
-    }
+    summary = module_summary(module, label, rows)
+    refs = list(cross_ref_detail(module, MODULE_LABELS.get(module, ""), rows))
+    return summary, rows, refs
+
+
+def _module_summary(module: str) -> dict:
+    return _module_view(module)[0]
 
 
 @router.get("/chains")
@@ -98,8 +93,7 @@ def get_chain(chain_name: str) -> dict | None:
     chain = LINK_CHAINS[chain_name]
     steps_data = []
     for module in chain["steps"]:
-        summary = _module_summary(module)
-        rows = store.rows(module)
+        summary, rows, _ = _module_view(module)
         steps_data.append({**summary, "records": rows[:5]})
     return {
         "name": chain_name,
@@ -113,16 +107,7 @@ def all_cross_refs() -> dict:
     """返回所有模块中带跨模块引用的记录汇总。"""
     result = {}
     for module in store.module_names():
-        refs = []
-        for row in store.rows(module):
-            cross = row.get("_cross_refs", {})
-            if cross:
-                refs.append({
-                    "id": row["id"],
-                    "status": row.get("status"),
-                    "label": row.get(MODULE_LABELS.get(module, ""), ""),
-                    "cross_refs": cross,
-                })
+        _, _, refs = _module_view(module)
         if refs:
             result[module] = {
                 "label": MODULE_LABELS.get(module, module),
@@ -140,11 +125,8 @@ def link_overview() -> dict:
         step_summaries = []
         total_cross_refs = 0
         for module in chain["steps"]:
-            summary = _module_summary(module)
-            cross_count = sum(
-                1 for r in store.rows(module)
-                if r.get("_cross_refs", {})
-            )
+            summary, _, refs = _module_view(module)
+            cross_count = len(refs)
             total_cross_refs += cross_count
             step_summaries.append({
                 "module": module,
